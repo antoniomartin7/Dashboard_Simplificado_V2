@@ -6,6 +6,7 @@ import pandas as pd
 import plotly.graph_objects as go
 from datetime import datetime
 import os
+import yfinance as yf
 
 import statistics
 
@@ -475,11 +476,65 @@ if tickers_seguimiento:
 else:
     sel_seguimiento = []
 
+# — Análisis Personalizado —
+st.sidebar.subheader("🔎 Análisis Personalizado")
+st.sidebar.caption("Introduce tickers separados por comas (ej: AAPL, TSLA, NVDA)")
+
+custom_input = st.sidebar.text_input(
+    "Tickers:", value="", key="custom_tickers_input",
+    placeholder="AAPL, TSLA, NVDA..."
+)
+
+if "custom_validated" not in st.session_state:
+    st.session_state["custom_validated"] = {}  # {ticker: nombre_o_error}
+if "custom_reits_detected" not in st.session_state:
+    st.session_state["custom_reits_detected"] = set()
+
+if st.sidebar.button("✅ Validar Tickers", use_container_width=True, key="btn_validar_custom"):
+    raw = [t.strip().upper() for t in custom_input.split(",") if t.strip()]
+    if not raw:
+        st.sidebar.warning("Introduce al menos un ticker.")
+    else:
+        validated = {}
+        detected_reits = set()
+        for t in raw:
+            try:
+                info = yf.Ticker(t).info
+                nombre = info.get('longName') or info.get('shortName')
+                if nombre:
+                    validated[t] = nombre
+                    # Auto-detectar REITs
+                    industry = (info.get('industry') or '').lower()
+                    sector = (info.get('sector') or '').lower()
+                    if 'reit' in industry or 'reit' in sector or 'real estate' in sector:
+                        detected_reits.add(t)
+                else:
+                    validated[t] = None
+            except Exception:
+                validated[t] = None
+        st.session_state["custom_validated"] = validated
+        st.session_state["custom_reits_detected"] = detected_reits
+
+# Mostrar resultados de validación
+if st.session_state["custom_validated"]:
+    for t, nombre in st.session_state["custom_validated"].items():
+        if nombre:
+            reit_tag = " [REIT]" if t in st.session_state.get("custom_reits_detected", set()) else ""
+            st.sidebar.success(f"✔ {t}: {nombre}{reit_tag}")
+        else:
+            st.sidebar.error(f"✘ {t}: Empresa no encontrada")
+
+# Tickers personalizados válidos
+custom_validos = [t for t, n in st.session_state["custom_validated"].items() if n]
+custom_reits = st.session_state.get("custom_reits_detected", set())
+
 # Combinar selección
-seleccion = sel_cartera + sel_seguimiento
+seleccion = sel_cartera + sel_seguimiento + custom_validos
 
 st.sidebar.divider()
-st.sidebar.caption(f"📌 {len(sel_cartera)} de cartera + {len(sel_seguimiento)} en seguimiento seleccionadas")
+n_custom = len(custom_validos)
+custom_txt = f" + {n_custom} personalizadas" if n_custom else ""
+st.sidebar.caption(f"📌 {len(sel_cartera)} de cartera + {len(sel_seguimiento)} en seguimiento{custom_txt} seleccionadas")
 
 # Guía rápida de ratios en el sidebar
 with st.sidebar.expander("📖 ¿Qué significa cada ratio?", expanded=False):
@@ -532,7 +587,7 @@ if st.button("🚀 Analizar Cartera", type="primary", use_container_width=True):
             (i + 1) / len(seleccion),
             text=f"Analizando {ticker} ({i + 1}/{len(seleccion)})..."
         )
-        is_reit = ticker in set_reits
+        is_reit = ticker in set_reits or ticker in custom_reits
         datos = obtener_datos(ticker, is_reit=is_reit)
         if datos:
             resultados.append({'ticker': ticker, 'datos': datos})

@@ -116,8 +116,14 @@ def obtener_datos(ticker_symbol, is_reit=False):
             data['deuda_ebitda'] = None
 
         # --- Yields ---
-        raw_div = info.get('dividendYield', 0) or 0
-        data['div_yield'] = raw_div / 100 if raw_div > 0.2 else raw_div
+        # trailingAnnualDividendYield siempre es decimal (ej: 0.054 = 5.4%)
+        # dividendYield de Yahoo suele venir en % (ej: 5.64 = 5.64%), se divide entre 100
+        raw_trailing = info.get('trailingAnnualDividendYield', 0) or 0
+        if raw_trailing > 0:
+            data['div_yield'] = raw_trailing
+        else:
+            raw_fwd = info.get('dividendYield', 0) or 0
+            data['div_yield'] = raw_fwd / 100
 
         recompras = abs(_obtener_valor_ttm(q_cf, ['Repurchase Of Capital Stock', 'Purchase Of Stock']))
         emisiones = _obtener_valor_ttm(q_cf, ['Issuance Of Capital Stock'])
